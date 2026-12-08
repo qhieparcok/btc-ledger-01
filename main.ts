@@ -27,19 +27,26 @@
 //       (the trend broke).
 //     REBOUND-EXIT (new): a rebound position sells on a +400 bps 4-bar
 //       return instead of +250, so it rides the recovery longer instead
-//       of taking profit on the first bounce bar.
+//       of taking profit on the first bounce bar. Round 5: the trend-
+//       break exit (r16 < -200) is NOT applied to rebound positions —
+//       they were entered because the trend broke, so it would cut them
+//       1 bar after entry; they exit on crash (-600) or +400 only.
 //     CRASH-EXIT (new): SELL 100% when the 4-bar return is below -600 bps
 //       (a violent plunge) - exits during the crash instead of waiting
 //       for the 16-bar trend-break. In backtest it never fired before the
 //       trend-break exit on 8-bar crashes, but it was worth +0.07% median
 //       on 4-bar flash crashes, and it costs nothing elsewhere.
 //   Backtest medians, race mode (60 windows per scenario, score = final
-//   BTC x (1 - worst drawdown)):
-//     crash -15% + V-rebound:  v1 0.9963 -> v2 1.0153 (+1.5%)
-//     crash -15% + V, flat base: v1 0.9931 -> v2 1.0113 (+1.8%)
-//     crash -15% fast (4 bars) + V: v1 0.9967 -> v2 1.0191 (+2.2%)
-//     crash -15% + flat after:  v1 0.9960 -> v2 0.9960 (no change)
-//     crash -15% + 2nd leg:     v1 0.9960 -> v2 0.9956 (-0.04%)
+//   BTC x (1 - worst drawdown)). Round 5 (v2test5.cjs) revised the
+//   rebound exit (see REBOUND-EXIT): the v2 column below is the revised
+//   bot; the pre-revision v2 was 1.0153 / 1.0113 / 1.0191 / 0.9960 /
+//   0.9956 on the same windows.
+//     crash -15% + V-rebound:  v1 0.9963 -> v2 1.0523 (+5.6%)
+//     crash -15% + V, flat base: v1 0.9931 -> v2 1.0347 (+4.2%)
+//     crash -15% fast (4 bars) + V: v1 0.9967 -> v2 1.0572 (+6.1%)
+//     crash -10% + V:          v1 0.9956 -> v2 1.0434 (+4.8%)
+//     crash -15% + flat after:  v1 0.9960 -> v2 0.9963 (no change)
+//     crash -15% + 2nd leg:     v1 0.9960 -> v2 0.9960 (no change)
 //     slow bleed -15%:          v1 0.9967 -> v2 0.9967 (no change)
 //     practice / bootstrap up / flat / down: v2 == v1 exactly.
 //   Rejected by the same backtest: a volatility-scaled dip threshold
@@ -100,6 +107,9 @@ const BREAK_BPS = -200;
 //     the same bound the dev schedule uses, so three simultaneous rebound
 //     buys never trip an insufficient-BTC rejection).
 //   REB_EXIT_BPS +400: rebound positions ride the recovery longer.
+//     Round 5 tested +300 as well: worse (crash+V 1.0155 vs 1.0523),
+//     so +400 stays. The break exit does not apply to rebound
+//     positions (see decideRace): they exit on crash or +400 only.
 //   BLOCK_BPS -400: no dip/rebound buy into a plunge this violent.
 //   CRASH_BPS -600: immediate exit on a violent 4-bar plunge.
 const REB_TREND_BPS = -250;
@@ -202,7 +212,19 @@ function decideRace(k, asset, st) {
   const crash = r4 !== null && r4 < BigInt(CRASH_BPS);
   const bounceT = st.kind === 'reb' ? REB_EXIT_BPS : BOUNCE_BPS;
   const bounce = r4 !== null && r4 > BigInt(bounceT);
-  const broken = r16 !== null && r16 < BigInt(BREAK_BPS);
+  // A rebound position was entered BECAUSE the trend broke (r16 < -250),
+  // so the break exit (r16 < -200) would cut it 1 bar after entry: the
+  // crash is still inside the 16-bar window, so r16 is still below -200.
+  // Rebound positions therefore exit on crash (-600) or rebound-exit
+  // (+400) only; dip/guard positions still use the break exit.
+  // Backtest round 5 (research/v2test5.cjs, 60 paired windows/scenario):
+  // crash-15%+V 1.0153 -> 1.0523, fast crash 1.0191 -> 1.0572, crash-10%+V
+  // 1.0005 -> 1.0434, V-flat-base 1.0113 -> 1.0347, 2nd leg 0.9956 ->
+  // 0.9960 (== v1: the one v2 weakness is closed); practice and all
+  // bootstrap regimes identical. Median reb trades fall 23 -> 15 in
+  // crash+V (fewer, longer rides, fewer 0.3% fees). rebExit 300 was
+  // tested in the same round and is worse (1.0155), so +400 stays.
+  const broken = r16 !== null && r16 < BigInt(BREAK_BPS) && st.kind !== 'reb';
   if (crash || bounce || broken) return { action: 'sell', pct: 100 };
   return { action: 'hold' };
 }

@@ -45,9 +45,14 @@ clock, no randomness, no network:
 - **SELL (v1 core, unchanged): SELL 100%** when the 4-bar return is above
   +250 bps (the bounce is in) or the 16-bar return turns below −200 bps
   (the trend broke).
-- **REBOUND-EXIT (v2, new):** a rebound position sells on a +400 bps 4-bar
-  return instead of +250, so it rides the recovery longer instead of
-  taking profit on the first bounce bar.
+- **REBOUND-EXIT (v2, new; revised round 5):** a rebound position sells on
+  a +400 bps 4-bar return instead of +250, so it rides the recovery longer
+  instead of taking profit on the first bounce bar. Since round 5, the
+  trend-break exit (r16 < −200 bps) does NOT apply to rebound positions:
+  they were entered because the trend broke, so the break exit would cut
+  them 1 bar after entry (the crash is still inside the 16-bar window).
+  Rebound positions exit on crash (−600) or +400 only; dip/guardrail
+  positions still use the break exit.
 - **CRASH-EXIT (v2, new): SELL 100%** when the 4-bar return is below −600
   bps (a violent plunge) — exit during the crash instead of waiting for
   the 16-bar trend-break.
@@ -74,23 +79,46 @@ shapes: V-rebound, flat-after, second-leg, slow-bleed). Every variant ran
 the SAME windows, so medians are directly comparable. Score = final BTC ×
 (1 − worst drawdown), fees included. Medians over 60 windows:
 
-| scenario | v1 | v2 | Δ |
+| scenario | v1 | v2 (revised, round 5) | Δ |
 |---|---|---|---|
-| crash −15% + V-rebound | 0.9963 | 1.0153 | **+1.90%** |
-| crash −15% + V, flat base | 0.9931 | 1.0113 | **+1.82%** |
-| crash −15% fast (4 bars) + V | 0.9967 | 1.0191 | **+2.24%** |
-| crash −10% + V-rebound | 0.9956 | 0.9987 | +0.31% |
-| crash −15% + flat after | 0.9960 | 0.9960 | 0.00% |
-| crash −15% + 2nd leg | 0.9960 | 0.9956 | −0.04% |
+| crash −15% + V-rebound | 0.9963 | 1.0523 | **+5.60%** |
+| crash −15% + V, flat base | 0.9931 | 1.0347 | **+4.19%** |
+| crash −15% fast (4 bars) + V | 0.9967 | 1.0572 | **+6.07%** |
+| crash −10% + V-rebound | 0.9956 | 1.0434 | **+4.80%** |
+| crash −15% + flat after | 0.9960 | 0.9963 | +0.03% |
+| crash −15% + 2nd leg | 0.9960 | 0.9960 | 0.00% |
 | slow bleed −15% | 0.9967 | 0.9967 | 0.00% |
 | practice (race mode) | 1.0068 | 1.0068 | 0.00% |
 | bootstrap up / flat / down | 0.9967 / 0.9937 / 0.9922 | identical | 0.00% |
 
+(The pre-revision v2 on the same windows was 1.0153 / 1.0113 / 1.0191 /
+0.9987 / 0.9960 / 0.9956 — the round-5 revision adds +2.3% to +4.3%
+median on the V scenarios and closes the second-leg gap.)
+
 p10 (10th percentile) also improves on the V scenarios (e.g. crash −15% + V:
-0.9849 → 0.9984; fast crash: 0.9845 → 0.9989) and is unchanged elsewhere.
-v2's trade count rises in V-recovery windows (median 23 vs v1's 2) because
-the rebound entry fires repeatedly during the recovery; every fill pays
-0.3%, and the numbers above are already net of fees.
+0.9849 → 1.0289; fast crash: 0.9845 → 1.0328; crash −10% + V: 0.9849 →
+1.0139) and is unchanged elsewhere. v2's trade count in V-recovery windows
+is 15 (median, vs v1's 2): rebound positions now ride the recovery instead
+of being cut after 1 bar and re-bought on the next bounce bar (pre-revision
+v2: 23 trades); every fill pays 0.3%, and the numbers above are already net
+of fees.
+
+### Round 5 revision (8 Dec) — rebound positions are exempt from the break exit
+
+Code reading of the pre-revision bot showed the rebound exit (+400) was
+nearly dead code: a rebound position is bought when r16 < −250, and on the
+very next bar r16 is still below −200 (the crash is still inside the
+16-bar window), so the trend-break exit sold every rebound position 1 bar
+after it filled. The +1.9% V-gain of rounds 1–4 came from that single bar
+× 3 assets. Round 5 (research/v2test5.cjs, same 60 paired windows per
+scenario) tested exempting kind === 'reb' from the break exit, keeping
+crash-exit (−600) and rebound-exit (+400) as its exits: crash −15% + V
+1.0153 → 1.0523, fast crash 1.0191 → 1.0572, crash −10% + V 1.0005 →
+1.0434, V-flat-base 1.0113 → 1.0347; flat-after 0.9960 → 0.9963 and
+second-leg 0.9956 → 0.9960 (== v1: the one pre-revision weakness is
+closed); practice and all bootstrap regimes identical. A +300 rebound
+exit was tested in the same round and is worse (crash+V 1.0155), so +400
+stays. The change touches race mode only; dev mode is byte-identical.
 
 Rejected by the same backtest (not in this bot): a volatility-scaled dip
 threshold (worse on every regime; p10 as low as 0.9595 on crash+flat) and a
